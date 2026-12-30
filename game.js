@@ -7,11 +7,10 @@ const MAX_UNITS = 10000;
 const rand = (a,b) => Math.floor(Math.random()*(b-a+1))+a;
 const pick = a => a[Math.floor(Math.random()*a.length)];
 const traits = [
-  {name:'Vampiric',color:'#f472b6',desc:'Restores a little health on hit.',life:true},
-  {name:'Armour Piercing',color:'#fbbf24',desc:'Deals 35% more damage.',damage:1.35},
-  {name:'Glass Cannon',color:'#fb7185',desc:'Deals 70% more damage, but has less health.',damage:1.7,hp:.55},
-  {name:'Swift',color:'#67e8f9',desc:'Moves and attacks faster.',speed:1.45},
-  {name:'Bulwark',color:'#a5b4fc',desc:'Has extra health.',hp:1.7}
+  {name:'Vampiric',color:'#4ade80',desc:'Heals for 10% of damage dealt.',life:true},
+  {name:'Glass Cannon',color:'#fb5252',desc:'+50% damage, -50% health.',damage:1.5,hp:.5},
+  {name:'Tank',color:'#60a5fa',desc:'+50% health, -20% movement speed.',hp:1.5,speed:.8},
+  {name:'Sniper',color:'#c084fc',desc:'Attacks from further away.',range:2}
 ];
 const upgradeDefs = [
   {id:'might',icon:'⚔',name:'Greater Might',desc:'All legion damage +15%.',base:12,scale:1.55,apply:g=>g.bonusDamage*=1.15},
@@ -50,7 +49,7 @@ class GameManager {
     if(this.units.length>=MAX_UNITS){this.say('Legion limit reached: 10,000 units.');return}
     const u=this.unitPool.get(),trait=pick(traits);
     Object.assign(u,{x:this.w*.5+rand(-75,75),y:this.h*.5+rand(-75,75),str:rand(10,100),agi:rand(10,100),int:rand(10,100),trait,hp:100*this.bonusHealth*(trait.hp||1),maxHp:100*this.bonusHealth*(trait.hp||1),attack:0,angle:0,radius:5+Math.random()*2});
-    this.units.push(u);$('hint').classList.add('hidden');
+    this.units.push(u);this.shake=Math.max(this.shake,3.5);this.burst(u.x,u.y,trait.color,9);$('hint').classList.add('hidden');
     if(!this.enemies.length)this.spawnEnemy();
     this.say('Summoned a '+trait.name+' unit · STR '+u.str+' / AGI '+u.agi+' / INT '+u.int);
     this.updateUI();
@@ -75,7 +74,7 @@ class GameManager {
   }
   damageEnemy(e,amount,u){
     e.hp-=amount;this.burst(e.x,e.y,u.trait.color,4);
-    if(u.trait.life)u.hp=Math.min(u.maxHp,u.hp+amount*.12);
+    if(u.trait.life)u.hp=Math.min(u.maxHp,u.hp+amount*.10);
     if(e.hp<=0){const i=this.enemies.indexOf(e);if(i>=0)this.enemies.splice(i,1);this.enemyPool.release(e);this.kills++;this.xp+=Math.round((8+this.level)*this.bonusXP);this.level=1+Math.floor(this.kills/20);this.burst(e.x,e.y,'#f6c86b',12);this.shake=Math.max(this.shake,2.5);this.updateUI()}
   }
   burst(x,y,color,n){for(let i=0;i<n;i++){const a=Math.random()*Math.PI*2,s=25+Math.random()*100;this.particles.push({x,y,vx:Math.cos(a)*s,vy:Math.sin(a)*s,life:.25+Math.random()*.35,max:.6,color})}}
@@ -85,16 +84,16 @@ class GameManager {
     this.spawnClock+=dt;if(this.spawnClock>4.5&&this.units.length&&this.enemies.length<Math.min(50,5+this.level*2)){this.spawnClock=0;this.spawnEnemy()}
     for(const u of this.units){
       const e=this.nearest(u.x,u.y);if(!e)continue;
-      const dx=e.x-u.x,dy=e.y-u.y,d=Math.hypot(dx,dy)||1,range=(24+u.agi*.16)*this.bonusRange;
+      const dx=e.x-u.x,dy=e.y-u.y,d=Math.hypot(dx,dy)||1,range=(24+u.agi*.16)*this.bonusRange*(u.trait.range||1);
       u.angle=Math.atan2(dy,dx);
       if(d>range){const speed=(25+u.agi*.55)*(u.trait.speed||1);u.x+=dx/d*speed*dt;u.y+=dy/d*speed*dt}
-      else{u.attack-=dt;if(u.attack<=0){u.attack= Math.max(.22,1.25/(1+u.agi/85)/this.bonusRate)/(u.trait.speed||1);const dmg=(5+u.str*.23+u.int*.07)*this.bonusDamage*(u.trait.damage||1)+this.bonusFire;this.damageEnemy(e,dmg,u)}}
+      else{u.attack-=dt;if(u.attack<=0){u.attack= Math.max(.22,1.25/(1+u.agi/85)/this.bonusRate)/(u.trait.speed||1);const dmg=(5+u.str*.23+u.int*.07)*this.bonusDamage*(u.trait.damage||1)+this.bonusFire;this.burst(e.x,e.y,u.trait.color,7);this.damageEnemy(e,dmg,u)}}
     }
     for(const e of this.enemies){
       const u=this.nearestUnit(e.x,e.y);if(!u)continue;
       const dx=u.x-e.x,dy=u.y-e.y,d=Math.hypot(dx,dy)||1;
       if(d>e.radius+u.radius+2){e.x+=dx/d*e.speed*dt;e.y+=dy/d*e.speed*dt}
-      else{e.attack-=dt;if(e.attack<=0){e.attack=.9;e.hp-=0;u.hp-=7+this.level*.25;this.burst(u.x,u.y,'#fb7185',2);if(u.hp<=0){const i=this.units.indexOf(u);if(i>=0){this.units.splice(i,1);this.unitPool.release(u);this.updateUI()}}}}
+      else{e.attack-=dt;if(e.attack<=0){e.attack=.9;e.hp-=0;u.hp-=7+this.level*.25;this.burst(u.x,u.y,'#fb7185',2);if(u.hp<=0){const i=this.units.indexOf(u);if(i>=0){this.units.splice(i,1);this.unitPool.release(u);this.burst(u.x,u.y,'#fb7185',10);this.shake=Math.max(this.shake,3);this.updateUI()}}}}
     }
     for(let i=this.particles.length-1;i>=0;i--){const p=this.particles[i];p.x+=p.vx*dt;p.y+=p.vy*dt;p.vx*=.97;p.vy*=.97;p.life-=dt;if(p.life<=0)this.particles.splice(i,1)}
     this.shake=Math.max(0,this.shake-dt*8);
@@ -108,8 +107,29 @@ class GameManager {
     for(let x=0;x<w;x+=32){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,h);ctx.stroke()}
     for(let y=0;y<h;y+=32){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(w,y);ctx.stroke()}
     const grd=ctx.createRadialGradient(w/2,h/2,20,w/2,h/2,Math.max(w,h)*.7);grd.addColorStop(0,'#17274422');grd.addColorStop(1,'#03071299');ctx.fillStyle=grd;ctx.fillRect(0,0,w,h);
-    for(const e of this.enemies){ctx.beginPath();ctx.fillStyle='#fb7185';ctx.shadowColor='#fb7185';ctx.shadowBlur=13;ctx.arc(e.x,e.y,e.radius,0,Math.PI*2);ctx.fill();ctx.shadowBlur=0;ctx.fillStyle='#3b1724';ctx.fillRect(e.x-9,e.y-14,18,3);ctx.fillStyle='#fda4af';ctx.fillRect(e.x-9,e.y-14,18*Math.max(0,e.hp/e.maxHp),3)}
-    for(const u of this.units){ctx.beginPath();ctx.fillStyle=u.trait.color;ctx.shadowColor=u.trait.color;ctx.shadowBlur=9;ctx.arc(u.x,u.y,u.radius,0,Math.PI*2);ctx.fill();ctx.shadowBlur=0;ctx.strokeStyle='#e7f4ff99';ctx.lineWidth=1;ctx.stroke();if(u.hp<u.maxHp){ctx.fillStyle='#1c293a';ctx.fillRect(u.x-7,u.y-11,14,2);ctx.fillStyle='#6ee7a8';ctx.fillRect(u.x-7,u.y-11,14*Math.max(0,u.hp/u.maxHp),2)}}
+    // Enemies: bright little monsters with visible eyes and health bars.
+    for(const e of this.enemies){
+      ctx.save();ctx.shadowColor='#fb7185';ctx.shadowBlur=13;ctx.fillStyle='#fb7185';
+      ctx.beginPath();ctx.arc(e.x,e.y,e.radius,0,Math.PI*2);ctx.fill();ctx.shadowBlur=0;
+      ctx.fillStyle='#451522';ctx.beginPath();ctx.arc(e.x-3,e.y-2,1.5,0,Math.PI*2);ctx.arc(e.x+3,e.y-2,1.5,0,Math.PI*2);ctx.fill();
+      ctx.fillStyle='#25111b';ctx.fillRect(e.x-9,e.y-14,18,3);ctx.fillStyle='#fda4af';ctx.fillRect(e.x-9,e.y-14,18*Math.max(0,e.hp/e.maxHp),3);
+      ctx.restore();
+    }
+    // Legion sprites: colorful bodies, eyes, a tiny sword, trait labels and health bars.
+    for(const u of this.units){
+      ctx.save();ctx.shadowColor=u.trait.color;ctx.shadowBlur=10;ctx.fillStyle=u.trait.color;
+      ctx.beginPath();ctx.arc(u.x,u.y,u.radius+1,0,Math.PI*2);ctx.fill();ctx.shadowBlur=0;
+      ctx.strokeStyle='#f8fafc';ctx.lineWidth=1;ctx.stroke();
+      ctx.fillStyle='#101827';ctx.beginPath();ctx.arc(u.x-2.5,u.y-1.5,1.15,0,Math.PI*2);ctx.arc(u.x+2.5,u.y-1.5,1.15,0,Math.PI*2);ctx.fill();
+      // Tiny sword icon points in the direction of the current target.
+      ctx.translate(u.x,u.y);ctx.rotate(u.angle||0);ctx.strokeStyle='#f8fafc';ctx.lineWidth=1.8;ctx.lineCap='round';
+      ctx.beginPath();ctx.moveTo(4,-4);ctx.lineTo(10,-10);ctx.moveTo(6,-6);ctx.lineTo(10,-6);ctx.moveTo(8,-8);ctx.lineTo(8,-12);ctx.stroke();
+      ctx.restore();
+      ctx.save();ctx.font='bold 9px system-ui';ctx.textAlign='center';ctx.fillStyle=u.trait.color;ctx.shadowColor='#000';ctx.shadowBlur=4;
+      ctx.fillText(u.trait.name,u.x,u.y-u.radius-8);ctx.shadowBlur=0;
+      if(u.hp<u.maxHp){ctx.fillStyle='#1c293a';ctx.fillRect(u.x-8,u.y-11,16,2.5);ctx.fillStyle='#6ee7a8';ctx.fillRect(u.x-8,u.y-11,16*Math.max(0,u.hp/u.maxHp),2.5)}
+      ctx.restore();
+    }
     for(const p of this.particles){ctx.globalAlpha=Math.max(0,p.life/p.max);ctx.fillStyle=p.color;ctx.beginPath();ctx.arc(p.x,p.y,2.2,0,Math.PI*2);ctx.fill()}ctx.globalAlpha=1;
     ctx.restore();
   }
