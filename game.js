@@ -27,13 +27,13 @@ class Pool {
 }
 class GameManager {
   constructor(){
-    this.units=[];this.enemies=[];this.particles=[];this.xp=0;this.kills=0;this.level=1;this.paused=false;
+    this.units=[];this.enemies=[];this.particles=[];this.xp=50;this.kills=0;this.level=1;this.levelXP=0;this.wave=1;this.paused=false;this.passive=0;this.spawnClock=0;this.waveKills=0;
     this.bonusDamage=1;this.bonusHealth=1;this.bonusRate=1;this.bonusXP=1;this.bonusRange=1;this.bonusFire=0;
     this.upgrades=Object.fromEntries(upgradeDefs.map(x=>[x.id,0]));
     this.unitPool=new Pool(()=>({}));this.enemyPool=new Pool(()=>({}));
     this.last=performance.now();this.shake=0;this.spawnClock=0;
     this.resize();window.addEventListener('resize',()=>this.resize());
-    this.bind();this.renderUpgrades();this.updateUI();requestAnimationFrame(t=>this.loop(t));
+    this.loadSave();this.bind();this.renderUpgrades();this.updateUI();requestAnimationFrame(t=>this.loop(t));
   }
   resize(){
     const r=canvas.getBoundingClientRect(),d=Math.min(window.devicePixelRatio||1,2);
@@ -42,16 +42,22 @@ class GameManager {
   }
   bind(){
     $('summonBtn').addEventListener('click',()=>this.summon());
-    $('enemyBtn').addEventListener('click',()=>this.spawnEnemy());
+    
     $('pauseBtn').addEventListener('click',()=>{this.paused=!this.paused;$('pauseBtn').textContent=this.paused?'▶ Resume':'Ⅱ Pause'});
   }
+  loadSave(){try{const s=JSON.parse(localStorage.getItem('legion-one-save')||'{}');this.xp=s.xp??50;this.kills=s.kills??0;this.level=s.level??1;this.wave=s.wave??1;this.levelXP=s.levelXP??0;this.upgrades={...this.upgrades,...s.upgrades};for(const d of upgradeDefs)for(let i=0;i<(this.upgrades[d.id]||0);i++)d.apply(this)}catch(e){}}
+  save(){try{localStorage.setItem('legion-one-save',JSON.stringify({xp:this.xp,kills:this.kills,level:this.level,wave:this.wave,levelXP:this.levelXP,upgrades:this.upgrades}))}catch(e){}}
+  summonCost(){return Math.floor(50*Math.pow(1.16,Math.min(35,this.units.length)))}
+  checkLevel(){while(this.levelXP>=this.level*25){this.levelXP-=this.level*25;this.level++;this.say('LEVEL UP! You reached level '+this.level+'.')}}
+  clearWave(){this.wave++;this.xp+=10+this.wave*2;this.say('Wave '+(this.wave-1)+' cleared! Bonus Essence awarded.');this.save();}
   summon(){
+    const cost=this.summonCost();if(this.xp<cost){this.say('Not enough Essence. Defeat more enemies.');return}this.xp-=cost;
     if(this.units.length>=MAX_UNITS){this.say('Legion limit reached: 10,000 units.');return}
     const u=this.unitPool.get(),trait=pick(traits);
     Object.assign(u,{x:this.w*.5+rand(-75,75),y:this.h*.5+rand(-75,75),str:rand(10,100),agi:rand(10,100),int:rand(10,100),trait,hp:100*this.bonusHealth*(trait.hp||1),maxHp:100*this.bonusHealth*(trait.hp||1),attack:0,angle:0,radius:5+Math.random()*2});
     this.units.push(u);this.shake=Math.max(this.shake,3.5);this.burst(u.x,u.y,trait.color,9);$('hint').classList.add('hidden');
     if(!this.enemies.length)this.spawnEnemy();
-    this.say('Summoned a '+trait.name+' unit · STR '+u.str+' / AGI '+u.agi+' / INT '+u.int);
+    this.say('Recruited '+trait.name+' fighter.');this.save();
     this.updateUI();
   }
   spawnEnemy(){
@@ -75,13 +81,13 @@ class GameManager {
   damageEnemy(e,amount,u){
     e.hp-=amount;this.burst(e.x,e.y,u.trait.color,4);
     if(u.trait.life)u.hp=Math.min(u.maxHp,u.hp+amount*.10);
-    if(e.hp<=0){const i=this.enemies.indexOf(e);if(i>=0)this.enemies.splice(i,1);this.enemyPool.release(e);this.kills++;this.xp+=Math.round((8+this.level)*this.bonusXP);this.level=1+Math.floor(this.kills/20);this.burst(e.x,e.y,'#f6c86b',12);this.shake=Math.max(this.shake,2.5);this.updateUI()}
+    if(e.hp<=0){const i=this.enemies.indexOf(e);if(i>=0)this.enemies.splice(i,1);this.enemyPool.release(e);this.kills++;const reward=Math.round((8+this.wave)*this.bonusXP);this.xp+=reward;this.levelXP+=reward;this.waveKills++;this.checkLevel();this.burst(e.x,e.y,'#f6c86b',12);this.shake=Math.max(this.shake,2.5);this.updateUI();if(!this.enemies.length)this.clearWave()}
   }
   burst(x,y,color,n){for(let i=0;i<n;i++){const a=Math.random()*Math.PI*2,s=25+Math.random()*100;this.particles.push({x,y,vx:Math.cos(a)*s,vy:Math.sin(a)*s,life:.25+Math.random()*.35,max:.6,color})}}
   update(dt){
     if(this.paused)return;
-    // A small automatic trickle keeps the arena active without requiring repeated clicks.
-    this.spawnClock+=dt;if(this.spawnClock>4.5&&this.units.length&&this.enemies.length<Math.min(50,5+this.level*2)){this.spawnClock=0;this.spawnEnemy()}
+    // Enemy waves arrive automatically; no manual spawn control.
+    this.xp+=this.passive*dt;this.spawnClock+=dt;if(this.spawnClock>1.8&&this.units.length&&this.enemies.length<Math.min(60,8+this.wave*2)){this.spawnClock=0;for(let n=0;n<Math.min(3+Math.floor(this.wave/2),8);n++)this.spawnEnemy()}
     for(const u of this.units){
       const e=this.nearest(u.x,u.y);if(!e)continue;
       const dx=e.x-u.x,dy=e.y-u.y,d=Math.hypot(dx,dy)||1,range=(24+u.agi*.16)*this.bonusRange*(u.trait.range||1);
@@ -139,10 +145,11 @@ class GameManager {
   }
   buyUpgrade(d){const level=this.upgrades[d.id],cost=Math.floor(d.base*Math.pow(d.scale,level));if(level>=12||this.xp<cost)return;this.xp-=cost;this.upgrades[d.id]++;d.apply(this);this.say(d.name+' upgraded to level '+(level+1)+'.');this.renderUpgrades();this.updateUI()}
   updateUI(){
+    if($('stageName')){$('stageName').textContent=this.level<5?'THE OUTSKIRTS':this.level<10?'THE FORGOTTEN RUINS':this.level<20?'THE ASHEN WASTES':'THE VOID FRONTIER';$('levelFill').style.width=Math.min(100,this.levelXP/(this.level*25)*100)+'%';$('levelProgress').textContent=this.levelXP+' / '+(this.level*25)+' XP TO LEVEL '+(this.level+1);$('waveLabel').textContent='WAVE '+this.wave;$('waveStat').textContent=this.wave;}
     $('xp').textContent=Math.floor(this.xp).toLocaleString();$('unitCount').textContent=this.units.length.toLocaleString()+' / 10,000';$('kills').textContent=this.kills.toLocaleString();$('enemyCount').textContent=this.enemies.length;$('level').textContent=this.level;
     const avg=this.units.length?this.units.reduce((s,u)=>s+u.str+u.agi+u.int,0)/(this.units.length*3):0;$('power').textContent=Math.round(avg*this.bonusDamage);
     $('strongest').textContent=this.units.length?Math.max(...this.units.map(u=>u.str+u.agi+u.int)):'—';$('skillPoints').textContent=Math.floor(this.xp)+' XP';
-    $('summonBtn').disabled=this.units.length>=MAX_UNITS;this.renderUpgrades();
+    $('summonBtn').disabled=this.units.length>=MAX_UNITS||this.xp<this.summonCost();$('summonBtn').innerHTML='✦ Summon unit <span>'+this.summonCost()+' ESSENCE</span>';this.renderUpgrades();this.save();
   }
   say(msg){$('feed').innerHTML='<span class="feed-dot"></span> '+msg}
   loop(now){const dt=Math.min((now-this.last)/1000,.04);this.last=now;this.update(dt);this.draw();requestAnimationFrame(t=>this.loop(t))}
