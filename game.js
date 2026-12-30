@@ -18,7 +18,8 @@ const upgradeDefs = [
   {id:'haste',icon:'➤',name:'Quickened Strikes',desc:'Attack speed +12%.',base:16,scale:1.6,apply:g=>g.bonusRate*=1.12},
   {id:'fortune',icon:'✧',name:'Essence Harvest',desc:'Earn 25% more Essence.',base:20,scale:1.7,apply:g=>g.bonusXP*=1.25},
   {id:'reach',icon:'◎',name:'Hunter Instinct',desc:'Attack range +18%.',base:18,scale:1.6,apply:g=>g.bonusRange*=1.18},
-  {id:'flame',icon:'♨',name:'Fire Magic',desc:'Attacks deal a bonus burst of damage.',base:35,scale:1.85,apply:g=>g.bonusFire+=5}
+  {id:'flame',icon:'♨',name:'Fire Magic',desc:'Attacks deal a bonus burst of damage.',base:35,scale:1.85,apply:g=>g.bonusFire+=5},
+  {id:'income',icon:'◈',name:'Essence Refinery',desc:'Generate +0.5 Essence every second.',base:90,scale:1.7,apply:g=>g.passive+=.5}
 ];
 class Pool {
   constructor(factory){this.factory=factory;this.free=[]}
@@ -49,7 +50,7 @@ class GameManager {
   save(){try{localStorage.setItem('legion-one-save',JSON.stringify({xp:this.xp,kills:this.kills,level:this.level,wave:this.wave,levelXP:this.levelXP,upgrades:this.upgrades}))}catch(e){}}
   summonCost(){return Math.floor(50*Math.pow(1.16,Math.min(35,this.units.length)))}
   checkLevel(){while(this.levelXP>=this.level*25){this.levelXP-=this.level*25;this.level++;this.say('LEVEL UP! You reached level '+this.level+'.')}}
-  clearWave(){this.wave++;this.xp+=10+this.wave*2;this.say('Wave '+(this.wave-1)+' cleared! Bonus Essence awarded.');this.save();}
+  clearWave(){this.wave++;this.xp+=10+this.wave*2;this.say('Wave '+(this.wave-1)+' cleared! Bonus Essence awarded.');this.updateUI();this.save();}
   summon(){
     const cost=this.summonCost();if(this.xp<cost){this.say('Not enough Essence. Defeat more enemies.');return}this.xp-=cost;
     if(this.units.length>=MAX_UNITS){this.say('Legion limit reached: 10,000 units.');return}
@@ -143,10 +144,10 @@ class GameManager {
     $('upgradeList').innerHTML='';
     for(const d of upgradeDefs){const level=this.upgrades[d.id],cost=Math.floor(d.base*Math.pow(d.scale,level));const b=document.createElement('button');b.className='upgrade'+(level>=12?' maxed':'');b.innerHTML='<span class="upgrade-icon">'+d.icon+'</span><span class="upgrade-copy"><strong>'+d.name+' · Lv '+level+'</strong><small>'+d.desc+'</small></span><span class="upgrade-cost">'+(level>=12?'MAX':cost+' XP')+'</span>';b.disabled=level>=12||this.xp<cost;b.addEventListener('click',()=>this.buyUpgrade(d));$('upgradeList').appendChild(b)}
   }
-  buyUpgrade(d){const level=this.upgrades[d.id],cost=Math.floor(d.base*Math.pow(d.scale,level));if(level>=12||this.xp<cost)return;this.xp-=cost;this.upgrades[d.id]++;d.apply(this);this.say(d.name+' upgraded to level '+(level+1)+'.');this.renderUpgrades();this.updateUI()}
+  buyUpgrade(d){const level=this.upgrades[d.id],cost=Math.floor(d.base*Math.pow(d.scale,level));if(level>=12||this.xp<cost)return;this.xp-=cost;this.upgrades[d.id]++;d.apply(this);this.say(d.name+' upgraded to level '+(level+1)+'.');this.renderUpgrades();this.updateUI();this.save()}
   updateUI(){
     if($('stageName')){$('stageName').textContent=this.level<5?'THE OUTSKIRTS':this.level<10?'THE FORGOTTEN RUINS':this.level<20?'THE ASHEN WASTES':'THE VOID FRONTIER';$('levelFill').style.width=Math.min(100,this.levelXP/(this.level*25)*100)+'%';$('levelProgress').textContent=this.levelXP+' / '+(this.level*25)+' XP TO LEVEL '+(this.level+1);$('waveLabel').textContent='WAVE '+this.wave;$('waveStat').textContent=this.wave;}
-    $('xp').textContent=Math.floor(this.xp).toLocaleString();$('unitCount').textContent=this.units.length.toLocaleString()+' / 10,000';$('kills').textContent=this.kills.toLocaleString();$('enemyCount').textContent=this.enemies.length;$('level').textContent=this.level;
+    $('xp').textContent=Math.floor(this.xp).toLocaleString();if($('income'))$('income').textContent='+'+this.passive.toFixed(1)+' / sec';$('unitCount').textContent=this.units.length.toLocaleString()+' / 10,000';$('kills').textContent=this.kills.toLocaleString();$('enemyCount').textContent=this.enemies.length;$('level').textContent=this.level;
     const avg=this.units.length?this.units.reduce((s,u)=>s+u.str+u.agi+u.int,0)/(this.units.length*3):0;$('power').textContent=Math.round(avg*this.bonusDamage);
     $('strongest').textContent=this.units.length?Math.max(...this.units.map(u=>u.str+u.agi+u.int)):'—';$('skillPoints').textContent=Math.floor(this.xp)+' XP';
     $('summonBtn').disabled=this.units.length>=MAX_UNITS||this.xp<this.summonCost();$('summonBtn').innerHTML='✦ Summon unit <span>'+this.summonCost()+' ESSENCE</span>';this.renderUpgrades();this.save();
